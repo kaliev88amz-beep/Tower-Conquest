@@ -1,0 +1,627 @@
+import { GAME_CONFIG, getTowerTier } from './gameConfig';
+import { GameEngine } from './engine';
+import { Tower, BiomeType, OwnerId } from './types';
+
+export class GameRenderer {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private engine: GameEngine;
+  private scale: number = 1;
+  private offsetX: number = 0;
+  private offsetY: number = 0;
+  public showDefenseRadius: boolean = true;
+
+  constructor(canvas: HTMLCanvasElement, engine: GameEngine) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    this.engine = engine;
+  }
+
+  public setEngine(engine: GameEngine): void {
+    this.engine = engine;
+  }
+
+  /**
+   * Конвертация экранных координат тача/мыши в виртуальное пространство 1000x1000
+   */
+  public screenToVirtual(screenX: number, screenY: number): { x: number; y: number } {
+    return {
+      x: (screenX - this.offsetX) / this.scale,
+      y: (screenY - this.offsetY) / this.scale,
+    };
+  }
+
+  /**
+   * Найти башню под указателем (с щедрым радиусом для мобильных пальцев)
+   */
+  public findTowerAt(virtualX: number, virtualY: number, touchMargin: number = 25): Tower | null {
+    for (const t of this.engine.towers) {
+      const tier = getTowerTier(t.level);
+      const radiusKey = `tier${Math.min(4, tier.tier)}` as keyof typeof GAME_CONFIG.TOWER_VISUAL_RADIUS;
+      const baseRadius = GAME_CONFIG.TOWER_VISUAL_RADIUS[radiusKey] || 36;
+      const dist = Math.hypot(t.x - virtualX, t.y - virtualY);
+      if (dist <= baseRadius + touchMargin) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Главный метод отрисовки кадра
+   */
+  public render(): void {
+    const ctx = this.ctx;
+    const canvas = this.canvas;
+    const dpr = window.devicePixelRatio || 1;
+
+    // Проверяем соответствие размеров canvas реальным пикселям экрана
+    const displayWidth = canvas.clientWidth;
+    const displayHeight = canvas.clientHeight;
+
+    if (canvas.width !== displayWidth * dpr || canvas.height !== displayHeight * dpr) {
+      canvas.width = displayWidth * dpr;
+      canvas.height = displayHeight * dpr;
+    }
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Рассчитываем коэффициент масштабирования и центрирование поля 1000x1000
+    const padding = 16;
+    const availWidth = displayWidth - padding * 2;
+    const availHeight = displayHeight - padding * 2;
+    this.scale = Math.min(availWidth / 1000, availHeight / 1000);
+    this.offsetX = (displayWidth - 1000 * this.scale) / 2;
+    this.offsetY = (displayHeight - 1000 * this.scale) / 2;
+
+    // 1. Отрисовка фона биома на весь экран
+    this.renderBiomeBackground(displayWidth, displayHeight);
+
+    // Смещаем контекст в виртуальные координаты
+    ctx.save();
+    ctx.translate(this.offsetX, this.offsetY);
+    ctx.scale(this.scale, this.scale);
+
+    // 2. Дороги и тропы между башнями
+    this.renderRoads();
+
+    // 3. Радиусы обстрела (если активны)
+    this.renderDefenseRadii();
+
+    // 4. Линии протягивания войск пальцем
+    this.renderDragLines();
+
+    // 5. Башни
+    this.renderTowers();
+
+    // 6. Колонны марширующих солдат
+    this.renderSoldiers();
+
+    // 7. Снаряды
+    this.renderProjectiles();
+
+    // 8. Частицы и эффекты
+    this.renderParticles();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // --- Отрисовка окружения и дорог ---
+
+  private renderBiomeBackground(width: number, height: number): void {
+    const ctx = this.ctx;
+    const biome = this.engine.levelConfig.biome;
+
+    let grad = ctx.createLinearGradient(0, 0, width, height);
+
+    if (biome === 'meadow') {
+      grad.addColorStop(0, '#14532d'); // Темно-зеленый
+      grad.addColorStop(0.5, '#15803d');
+      grad.addColorStop(1, '#166534');
+    } else if (biome === 'desert') {
+      grad.addColorStop(0, '#78350f'); // Пустынный янтарь
+      grad.addColorStop(0.5, '#92400e');
+      grad.addColorStop(1, '#b45309');
+    } else if (biome === 'snow') {
+      grad.addColorStop(0, '#0f172a'); // Ледяной индиго
+      grad.addColorStop(0.5, '#1e293b');
+      grad.addColorStop(1, '#334155');
+    } else {
+      // lava
+      grad.addColorStop(0, '#450a0a'); // Багрово-вулканический
+      grad.addColorStop(0.5, '#7f1d1d');
+      grad.addColorStop(1, '#1c1917');
+    }
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Сетка/текстура плитки
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.lineWidth = 1;
+    const gridSize = 40;
+    for (let x = 0; x < width; x += gridSize) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+    }
+    for (let y = 0; y < height; y += gridSize) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+  }
+
+  private renderRoads(): void {
+    const ctx = this.ctx;
+    const towers = this.engine.towers;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = 0; i < towers.length; i++) {
+      for (let j = i + 1; j < towers.length; j++) {
+        const t1 = towers[i];
+        const t2 = towers[j];
+        const dist = Math.hypot(t1.x - t2.x, t1.y - t2.y);
+        // Рисуем дорогу только между относительно близкими башнями (до 480px)
+        if (dist < 480) {
+          ctx.beginPath();
+          ctx.moveTo(t1.x, t1.y);
+          ctx.lineTo(t2.x, t2.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Внутренняя светлая колея
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < towers.length; i++) {
+      for (let j = i + 1; j < towers.length; j++) {
+        const t1 = towers[i];
+        const t2 = towers[j];
+        const dist = Math.hypot(t1.x - t2.x, t1.y - t2.y);
+        if (dist < 480) {
+          ctx.beginPath();
+          ctx.moveTo(t1.x, t1.y);
+          ctx.lineTo(t2.x, t2.y);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  private renderDefenseRadii(): void {
+    const ctx = this.ctx;
+    const towers = this.engine.towers;
+    const selected = this.engine.selectedTowerIds;
+
+    for (const t of towers) {
+      if (t.owner === 'neutral') continue;
+      const tier = getTowerTier(t.level);
+      if (tier.shootRadius <= 0) continue;
+
+      const isSelected = selected.has(t.id);
+      // Показываем радиус если выбрано, или включена общая настройка
+      if (isSelected || this.showDefenseRadius) {
+        ctx.save();
+        const ownerCfg = GAME_CONFIG.OWNERS[t.owner];
+        ctx.fillStyle = ownerCfg.glowColor.replace('0.4', isSelected ? '0.2' : '0.07');
+        ctx.strokeStyle = ownerCfg.color;
+        ctx.lineWidth = isSelected ? 2 : 1;
+        ctx.setLineDash([6, 6]);
+
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, tier.shootRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  private renderDragLines(): void {
+    const ctx = this.ctx;
+    const dragPos = this.engine.dragCurrentPos;
+    if (!dragPos || this.engine.selectedTowerIds.size === 0) return;
+
+    const playerCfg = GAME_CONFIG.OWNERS.player;
+    ctx.save();
+
+    for (const fromId of this.engine.selectedTowerIds) {
+      const fromTower = this.engine.towers.find(t => t.id === fromId);
+      if (!fromTower) continue;
+
+      const count = Math.floor(fromTower.garrison * this.engine.sendRatio);
+      const angle = Math.atan2(dragPos.y - fromTower.y, dragPos.x - fromTower.x);
+      const dist = Math.hypot(dragPos.x - fromTower.x, dragPos.y - fromTower.y);
+
+      // Светящаяся стрелка
+      ctx.strokeStyle = playerCfg.color;
+      ctx.lineWidth = 6;
+      ctx.shadowColor = '#60a5fa';
+      ctx.shadowBlur = 12;
+
+      ctx.beginPath();
+      ctx.moveTo(fromTower.x, fromTower.y);
+      ctx.lineTo(dragPos.x, dragPos.y);
+      ctx.stroke();
+
+      // Наконечник стрелки
+      if (dist > 30) {
+        ctx.fillStyle = playerCfg.color;
+        ctx.beginPath();
+        ctx.moveTo(dragPos.x, dragPos.y);
+        ctx.lineTo(dragPos.x - 18 * Math.cos(angle - 0.4), dragPos.y - 18 * Math.sin(angle - 0.4));
+        ctx.lineTo(dragPos.x - 18 * Math.cos(angle + 0.4), dragPos.y - 18 * Math.sin(angle + 0.4));
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Бейдж с числом солдат по центру линии
+      if (dist > 80 && count > 0) {
+        const midX = (fromTower.x + dragPos.x) / 2;
+        const midY = (fromTower.y + dragPos.y) / 2;
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        ctx.roundRect(midX - 22, midY - 14, 44, 28, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`+${count}`, midX, midY + 1);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // --- Отрисовка башен ---
+
+  private renderTowers(): void {
+    const ctx = this.ctx;
+    const towers = this.engine.towers;
+    const selected = this.engine.selectedTowerIds;
+
+    for (const t of towers) {
+      const tier = getTowerTier(t.level);
+      const ownerCfg = GAME_CONFIG.OWNERS[t.owner];
+      const isSelected = selected.has(t.id);
+
+      const radiusKey = `tier${Math.min(4, tier.tier)}` as keyof typeof GAME_CONFIG.TOWER_VISUAL_RADIUS;
+      const radius = GAME_CONFIG.TOWER_VISUAL_RADIUS[radiusKey] || 36;
+
+      ctx.save();
+
+      // Волна захвата
+      if (t.captureWave) {
+        ctx.save();
+        const waveOwner = GAME_CONFIG.OWNERS[t.captureWave.owner];
+        ctx.strokeStyle = waveOwner.color;
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = t.captureWave.alpha;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.captureWave.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Вспышка повышения уровня
+      if (t.levelUpFlash && t.levelUpFlash > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(250, 204, 21, ${t.levelUpFlash * 0.4})`;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, radius + 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Ореол выбора башни игроком
+      if (isSelected) {
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 5;
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 15;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, radius + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Тень башни
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+      ctx.beginPath();
+      ctx.ellipse(t.x + 4, t.y + radius * 0.7, radius * 1.1, radius * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Внешнее кольцо фундамента
+      ctx.fillStyle = ownerCfg.darkColor;
+      ctx.strokeStyle = isSelected ? '#ffffff' : ownerCfg.lightColor;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Внутренний корпус башни
+      ctx.fillStyle = ownerCfg.color;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, radius - 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Визуальные элементы ярусов башни
+      this.drawTierDetails(ctx, t, tier.tier, radius);
+
+      // Центральный значок команды / форма для дальтоников
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, radius * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Крупное число гарнизона над центром башни
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${Math.round(radius * 0.55)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(Math.floor(t.garrison).toString(), t.x, t.y);
+
+      // Иконка типа башни (Кузница, Стена, Сокровищница)
+      if (t.type !== 'standard') {
+        ctx.fillStyle = '#facc15';
+        ctx.font = '14px sans-serif';
+        const typeIcon = t.type === 'forge' ? '⚒️' : t.type === 'wall' ? '🛡️' : '💎';
+        ctx.fillText(typeIcon, t.x, t.y + radius + 14);
+      }
+
+      // Плашка уровня сверху башни (с символом команды)
+      const levelY = t.y - radius - 14;
+      const isMax = t.level >= GAME_CONFIG.MAX_TOWER_LEVEL;
+
+      ctx.fillStyle = isMax ? '#dc2626' : '#1e293b';
+      ctx.strokeStyle = isMax ? '#fef08a' : ownerCfg.color;
+      ctx.lineWidth = 2;
+
+      ctx.beginPath();
+      ctx.roundRect(t.x - 30, levelY - 10, 60, 20, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isMax ? '#fef08a' : '#f8fafc';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(`${ownerCfg.symbolText} ${isMax ? 'MAX' : `Ур.${t.level}`}`, t.x, levelY + 1);
+
+      ctx.restore();
+    }
+  }
+
+  private drawTierDetails(ctx: CanvasRenderingContext2D, tower: Tower, tierNum: number, r: number): void {
+    ctx.save();
+
+    if (tierNum === 1) {
+      // Хижина: 4 деревянные балки по кругу
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 3;
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 2) {
+        ctx.beginPath();
+        ctx.moveTo(tower.x + Math.cos(a) * (r * 0.45), tower.y + Math.sin(a) * (r * 0.45));
+        ctx.lineTo(tower.x + Math.cos(a) * (r * 0.85), tower.y + Math.sin(a) * (r * 0.85));
+        ctx.stroke();
+      }
+    } else if (tierNum === 2) {
+      // Каменная башня: 6 зубцов battlements
+      ctx.fillStyle = '#cbd5e1';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 3) {
+        const bx = tower.x + Math.cos(a) * (r - 3);
+        const by = tower.y + Math.sin(a) * (r - 3);
+        ctx.beginPath();
+        ctx.arc(bx, by, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (tierNum === 3) {
+      // Крепость: 8 зубцов + направляющие баллисты
+      ctx.fillStyle = '#e2e8f0';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+        const bx = tower.x + Math.cos(a) * (r - 3);
+        const by = tower.y + Math.sin(a) * (r - 3);
+        ctx.beginPath();
+        ctx.arc(bx, by, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Мини-турель баллисты
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(tower.x, tower.y);
+      ctx.lineTo(tower.x, tower.y - r * 0.9);
+      ctx.stroke();
+    } else {
+      // Цитадель (30 Ур. MAX): золотые пики и катапульта
+      ctx.fillStyle = '#facc15';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+        const bx = tower.x + Math.cos(a) * (r - 2);
+        const by = tower.y + Math.sin(a) * (r - 2);
+        ctx.beginPath();
+        ctx.arc(bx, by, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Золотая корона
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(tower.x, tower.y, r * 0.8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // --- Отрисовка солдат ---
+
+  private renderSoldiers(): void {
+    const ctx = this.ctx;
+    const soldiers = this.engine.soldiers;
+
+    for (const s of soldiers) {
+      if (!s.active) continue;
+
+      const ownerCfg = GAME_CONFIG.OWNERS[s.owner];
+      // Анимация шага (покачивание)
+      const bob = Math.sin(s.progress * 35) * 2;
+      const angle = Math.atan2(s.targetY - s.startY, s.targetX - s.startX);
+
+      ctx.save();
+      ctx.translate(s.x, s.y + bob);
+
+      // Тень солдата
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 6, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Тело солдата
+      ctx.rotate(angle);
+
+      // Щит / доспех в зависимости от уровня башни
+      const isHighTier = s.originLevel >= 15;
+      const soldierSize = isHighTier ? 6.5 : 5;
+
+      ctx.fillStyle = ownerCfg.color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+
+      ctx.beginPath();
+      ctx.arc(0, 0, soldierSize, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Шлем с забралом
+      ctx.fillStyle = isHighTier ? '#facc15' : '#0f172a';
+      ctx.beginPath();
+      ctx.arc(2, 0, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  // --- Отрисовка снарядов ---
+
+  private renderProjectiles(): void {
+    const ctx = this.ctx;
+    const projs = this.engine.projectiles;
+
+    for (const p of projs) {
+      if (!p.active) continue;
+
+      const angle = Math.atan2(p.targetY - p.startY, p.targetX - p.startX);
+
+      ctx.save();
+      ctx.translate(p.currentX, p.currentY);
+      ctx.rotate(angle);
+
+      if (p.type === 'arrow') {
+        // Стрела: древко, оперение, стальной наконечник
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(8, 0);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(2, -3);
+        ctx.lineTo(2, 3);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.type === 'spear') {
+        // Копьё баллисты: длинное, тяжелое
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-18, 0);
+        ctx.lineTo(12, 0);
+        ctx.stroke();
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(5, -4);
+        ctx.lineTo(5, 4);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.type === 'boulder') {
+        // Валун катапульты: летящий камень с вращением
+        ctx.fillStyle = '#78716c';
+        ctx.strokeStyle = '#44403c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Огненный шлейф
+        ctx.fillStyle = '#ea580c';
+        ctx.beginPath();
+        ctx.arc(-8, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Пуля или ядро
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // --- Отрисовка частиц ---
+
+  private renderParticles(): void {
+    const ctx = this.ctx;
+    const particles = this.engine.particles;
+
+    for (const p of particles) {
+      if (!p.active) continue;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+
+      if (p.shape === 'star') {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'debris') {
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+}

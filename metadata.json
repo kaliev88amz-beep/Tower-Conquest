@@ -1,0 +1,7 @@
+{
+  "name": "Tower Conquest — Захват башен",
+  "description": "Мобильная стратегия в реальном времени: тактический захват башен, ярусы обороны, прокачка гарнизонов и кампания из 30 уровней.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
