@@ -3,6 +3,8 @@ import {
   Tower,
   Soldier,
   Projectile,
+  Mine,
+  LightningBolt,
   Particle,
   OwnerId,
   CampaignLevelConfig,
@@ -21,10 +23,13 @@ export class GameEngine {
   public towers: Tower[] = [];
   public soldiers: Soldier[] = [];
   public projectiles: Projectile[] = [];
+  public mines: Mine[] = [];
+  public lightningBolts: LightningBolt[] = [];
   public particles: Particle[] = [];
 
   public levelConfig: CampaignLevelConfig;
   public difficulty: Difficulty;
+  public maxTowerLevel: number;
   public gameSpeed: number = 1;
   public isPaused: boolean = false;
   public isGameOver: boolean = false;
@@ -57,6 +62,7 @@ export class GameEngine {
     remainingSoldiers: number;
     timer: number;
     originLevel: number;
+    soldierHp: number;
   }[] = [];
 
   private callbacks: GameEngineCallbacks;
@@ -64,10 +70,12 @@ export class GameEngine {
   // Pools
   private nextSoldierId = 1;
   private nextProjectileId = 1;
+  private nextMineId = 1;
 
   constructor(levelConfig: CampaignLevelConfig, callbacks: GameEngineCallbacks, gameSpeed: number = 1) {
     this.levelConfig = levelConfig;
     this.difficulty = levelConfig.difficulty;
+    this.maxTowerLevel = levelConfig.maxTowerLevel ?? GAME_CONFIG.MAX_TOWER_LEVEL;
     this.gameSpeed = gameSpeed;
     this.callbacks = callbacks;
     this.initLevel();
@@ -81,6 +89,7 @@ export class GameEngine {
     this.soldiersLost = 0;
     this.towersCaptured = 0;
     this.playerEverLostTower = false;
+    this.playerInitialTowerIds.clear();
     this.selectedTowerIds.clear();
     this.dragCurrentPos = null;
 
@@ -96,9 +105,10 @@ export class GameEngine {
         y: t.y,
         owner: t.owner,
         garrison: t.garrison,
-        level: t.level,
+        level: Math.min(this.maxTowerLevel, t.level),
         type: t.type || 'standard',
         shootCooldown: Math.random() * 0.5, // легкий разброс для естественности
+        mineCooldown: 1.5 + Math.random() * 2.0,
         levelUpFlash: 0,
       };
     });
@@ -106,15 +116,17 @@ export class GameEngine {
     // Очистка очередей и списков
     this.soldiers = [];
     this.projectiles = [];
+    this.mines = [];
+    this.lightningBolts = [];
     this.particles = [];
     this.pendingDispatches = [];
 
-    // Инициализация таймеров ботов
+    // Инициализация таймеров ботов (небольшая пауза на старте, чтобы игрок успел сориентироваться)
     const botDiff = GAME_CONFIG.BOT_DIFFICULTY[this.difficulty];
     this.botDecisionTimers = {
-      bot1: Math.random() * botDiff.decisionInterval,
-      bot2: Math.random() * botDiff.decisionInterval,
-      bot3: Math.random() * botDiff.decisionInterval,
+      bot1: 1.5 + Math.random() * botDiff.decisionInterval,
+      bot2: 1.8 + Math.random() * botDiff.decisionInterval,
+      bot3: 2.0 + Math.random() * botDiff.decisionInterval,
     };
   }
 
@@ -178,7 +190,7 @@ export class GameEngine {
 
       // Правило: при достижении вместимости башня автоматически повышает уровень на 1
       if (tower.garrison >= cap) {
-        if (tower.level < GAME_CONFIG.MAX_TOWER_LEVEL) {
+        if (tower.level < this.maxTowerLevel) {
           tower.level += 1;
           tower.levelUpFlash = 1.0;
           this.spawnLevelUpParticles(tower.x, tower.y);
@@ -205,7 +217,13 @@ export class GameEngine {
       dispatch.timer -= dt;
 
       while (dispatch.timer <= 0 && dispatch.remainingSoldiers > 0) {
-        this.spawnSingleSoldier(dispatch.fromId, dispatch.toId, dispatch.owner, dispatch.originLevel);
+        this.spawnSingleSoldier(
+          dispatch.fromId,
+          dispatch.toId,
+          dispatch.owner,
+          dispatch.originLevel,
+          dispatch.soldierHp
+        );
         dispatch.remainingSoldiers--;
         dispatch.timer += GAME_CONFIG.SOLDIER_SPAWN_INTERVAL;
       }
@@ -216,7 +234,13 @@ export class GameEngine {
     }
   }
 
-  private spawnSingleSoldier(fromId: string, toId: string, owner: OwnerId, originLevel: number): void {
+  private spawnSingleSoldier(
+    fromId: string,
+    toId: string,
+    owner: OwnerId,
+    originLevel: number,
+    hp: number
+  ): void {
     const fromTower = this.towers.find(t => t.id === fromId);
     const toTower = this.towers.find(t => t.id === toId);
     if (!fromTower || !toTower) return;
@@ -240,12 +264,14 @@ export class GameEngine {
       speed: GAME_CONFIG.SOLDIER_SPEED,
       totalDistance: Math.max(1, dist),
       originLevel,
+      hp,
+      maxHp: hp,
       active: true,
     });
   }
 
   /**
-   * Перемещение солдат и столкновения у башни
+   * Перемещение солдат и проверка срабатывания мин / прибытия к башне
    */
   private updateSoldiers(dt: number): void {
     for (let i = this.soldiers.length - 1; i >= 0; i--) {
@@ -261,11 +287,74 @@ export class GameEngine {
       s.x = s.startX + (s.targetX - s.startX) * s.progress;
       s.y = s.startY + (s.targetY - s.startY) * s.progress;
 
+      // Проверка мин на дороге
+      for (let mIdx = this.mines.length - 1; mIdx >= 0; mIdx--) {
+        const mine = this.mines[mIdx];
+        if (!mine.active || mine.owner === s.owner) continue;
+        if (Math.hypot(s.x - mine.x, s.y - mine.y) <= mine.triggerRadius) {
+          this.detonateMine(mine);
+          break;
+        }
+      }
+
+      if (!s.active) {
+        this.soldiers.splice(i, 1);
+        continue;
+      }
+
       // Прибытие к башне назначения
       if (s.progress >= 1.0) {
         s.active = false;
         this.soldiers.splice(i, 1);
         this.handleSoldierArrival(s);
+      }
+    }
+  }
+
+  /**
+   * Нанести 1 урон солдату с учётом брони
+   */
+  private damageSoldier(s: Soldier): boolean {
+    if (!s.active) return false;
+    s.hp -= 1;
+    if (s.hp <= 0) {
+      s.active = false;
+      this.spawnSoldierDeathParticles(s.x, s.y, s.owner);
+      if (s.owner === 'player') this.soldiersLost++;
+      return true;
+    } else {
+      // Броня приняла удар
+      this.spawnSparkParticles(s.x, s.y);
+      return true;
+    }
+  }
+
+  /**
+   * Взрыв мины по площади
+   */
+  private detonateMine(mine: Mine): void {
+    mine.active = false;
+    this.spawnExplosionParticles(mine.x, mine.y);
+    this.particles.push({
+      x: mine.x,
+      y: mine.y,
+      vx: 0,
+      vy: 0,
+      life: 1.0,
+      decay: 2.5,
+      color: '#ef4444',
+      size: mine.blastRadius,
+      shape: 'ring',
+      active: true,
+    });
+    soundManager.playMineExplosion();
+
+    let hits = 0;
+    for (let i = this.soldiers.length - 1; i >= 0 && hits < mine.damageKills; i--) {
+      const s = this.soldiers[i];
+      if (!s.active || s.owner === mine.owner) continue;
+      if (Math.hypot(s.x - mine.x, s.y - mine.y) <= mine.blastRadius) {
+        if (this.damageSoldier(s)) hits++;
       }
     }
   }
@@ -281,7 +370,7 @@ export class GameEngine {
       // ПОДКРЕПЛЕНИЕ СВОЕЙ БАШНИ
       tower.garrison += 1;
       const cap = calculateCapacity(tower.level, tower.type);
-      if (tower.garrison >= cap && tower.level < GAME_CONFIG.MAX_TOWER_LEVEL) {
+      if (tower.garrison >= cap && tower.level < this.maxTowerLevel) {
         tower.level += 1;
         tower.levelUpFlash = 1.0;
         this.spawnLevelUpParticles(tower.x, tower.y);
@@ -327,19 +416,52 @@ export class GameEngine {
           this.soldiersLost += 1;
         }
 
+        // Убираем старые мины прежнего владельца при захвате башни
+        this.mines = this.mines.filter(m => m.towerId !== tower.id);
+
         this.callbacks.onTowerCaptured(tower, prevOwner);
       }
     }
   }
 
   /**
-   * Оборонительный обстрел ярусов башен (Стрелы, Копья, Валуны)
+   * Оборонительный обстрел ярусов башен (Стрелы, Копья, Валуны, Пулемёты, Пушки, Тесла и Мины)
    */
   private updateTowerDefenses(dt: number): void {
+    // Обновление мигания активных мин и затухания молний
+    for (let i = this.mines.length - 1; i >= 0; i--) {
+      if (!this.mines[i].active) {
+        this.mines.splice(i, 1);
+      } else {
+        this.mines[i].pulsePhase += dt * 4;
+      }
+    }
+
+    for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
+      const bolt = this.lightningBolts[i];
+      bolt.life -= dt * 4.5;
+      if (bolt.life <= 0) {
+        this.lightningBolts.splice(i, 1);
+      }
+    }
+
     for (const tower of this.towers) {
       if (tower.owner === 'neutral') continue;
 
       const tier = getTowerTier(tower.level);
+
+      // Установка противопехотных мин на подходах (ярус 6+)
+      if (tier.dropsMines && tier.mineInterval && tier.mineMaxCount) {
+        tower.mineCooldown = (tower.mineCooldown ?? 3.0) - dt;
+        if (tower.mineCooldown <= 0) {
+          const ownMines = this.mines.filter(m => m.towerId === tower.id && m.active);
+          if (ownMines.length < tier.mineMaxCount) {
+            this.deployMineNearTower(tower);
+          }
+          tower.mineCooldown = tier.mineInterval;
+        }
+      }
+
       if (tier.shootInterval <= 0 || !tier.projectileType) continue;
 
       tower.shootCooldown -= dt;
@@ -363,6 +485,53 @@ export class GameEngine {
       });
 
       const primaryTarget = targets[0];
+
+      // Мгновенная цепная молния (Башня Тесла) или прожигающий Лазер (Лазерный обелиск)
+      if (tier.projectileType === 'lightning' || tier.projectileType === 'laser') {
+        const isLaser = tier.projectileType === 'laser';
+        const maxChain = tier.chainCount ?? 4;
+        const jumpRange = isLaser ? 135 : GAME_CONFIG.MINE_CONFIG.CHAIN_RADIUS;
+        const hitSoldiers: Soldier[] = [primaryTarget];
+        const boltPoints: { x: number; y: number }[] = [
+          { x: tower.x, y: tower.y - 16 },
+          { x: primaryTarget.x, y: primaryTarget.y },
+        ];
+
+        let lastPos = { x: primaryTarget.x, y: primaryTarget.y };
+        for (let c = 1; c < maxChain; c++) {
+          const nextTarget = targets.find(
+            s =>
+              s.active &&
+              !hitSoldiers.includes(s) &&
+              Math.hypot(s.x - lastPos.x, s.y - lastPos.y) <= jumpRange
+          );
+          if (!nextTarget) break;
+          hitSoldiers.push(nextTarget);
+          boltPoints.push({ x: nextTarget.x, y: nextTarget.y });
+          lastPos = { x: nextTarget.x, y: nextTarget.y };
+        }
+
+        for (const target of hitSoldiers) {
+          this.damageSoldier(target);
+          // Лазерный обелиск прожигает 2 единицы брони за импульс
+          if (isLaser && target.active) {
+            this.damageSoldier(target);
+          }
+        }
+
+        this.lightningBolts.push({
+          points: boltPoints,
+          color: isLaser ? '#f43f5e' : '#38bdf8',
+          life: 1.0,
+          isLaser,
+          active: true,
+        });
+
+        soundManager.playShoot(tier.projectileType);
+        tower.shootCooldown = tier.shootInterval;
+        continue;
+      }
+
       const projSpeed = GAME_CONFIG.PROJECTILE_SPEEDS[tier.projectileType];
 
       this.projectiles.push({
@@ -390,6 +559,37 @@ export class GameEngine {
   }
 
   /**
+   * Размещение мины на дороге перед башней в сторону соседних башен
+   */
+  private deployMineNearTower(tower: Tower): void {
+    const otherTowers = this.towers.filter(t => t.id !== tower.id);
+    if (otherTowers.length === 0) return;
+
+    // Выбираем случайную соседнюю башню в пределах 480px (вдоль дороги), предпочтительно вражескую
+    const neighbors = otherTowers.filter(t => Math.hypot(t.x - tower.x, t.y - tower.y) < 480);
+    const pool = neighbors.length > 0 ? neighbors : otherTowers;
+    const target = pool[Math.floor(Math.random() * pool.length)];
+
+    const angle = Math.atan2(target.y - tower.y, target.x - tower.x) + (Math.random() - 0.5) * 0.25;
+    const dist = 78 + Math.random() * 55;
+    const mx = Math.max(40, Math.min(960, tower.x + Math.cos(angle) * dist));
+    const my = Math.max(40, Math.min(960, tower.y + Math.sin(angle) * dist));
+
+    this.mines.push({
+      id: this.nextMineId++,
+      towerId: tower.id,
+      owner: tower.owner,
+      x: mx,
+      y: my,
+      triggerRadius: GAME_CONFIG.MINE_CONFIG.TRIGGER_RADIUS,
+      blastRadius: GAME_CONFIG.MINE_CONFIG.BLAST_RADIUS,
+      damageKills: GAME_CONFIG.MINE_CONFIG.DAMAGE_KILLS,
+      pulsePhase: Math.random() * Math.PI * 2,
+      active: true,
+    });
+  }
+
+  /**
    * Обновление снарядов
    */
   private updateProjectiles(dt: number): void {
@@ -398,6 +598,15 @@ export class GameEngine {
       if (!p.active) {
         this.projectiles.splice(i, 1);
         continue;
+      }
+
+      // Самонаведение для ракетной батареи
+      if (p.type === 'missile' && p.targetSoldierId) {
+        const tracked = this.soldiers.find(s => s.id === p.targetSoldierId && s.active);
+        if (tracked) {
+          p.targetX = tracked.x;
+          p.targetY = tracked.y;
+        }
       }
 
       const dx = p.targetX - p.startX;
@@ -420,7 +629,7 @@ export class GameEngine {
     let killed = 0;
 
     if (p.isAoE && p.aoeRadius) {
-      // Удар по области (катапульта цитадели)
+      // Удар по области (катапульта / пушка / ракета)
       this.spawnExplosionParticles(p.targetX, p.targetY);
 
       for (let i = this.soldiers.length - 1; i >= 0 && killed < p.killsRemaining; i--) {
@@ -429,36 +638,25 @@ export class GameEngine {
 
         const dist = Math.hypot(s.x - p.targetX, s.y - p.targetY);
         if (dist <= p.aoeRadius) {
-          s.active = false;
-          this.spawnSoldierDeathParticles(s.x, s.y, s.owner);
-          if (s.owner === 'player') this.soldiersLost++;
-          killed++;
+          if (this.damageSoldier(s)) killed++;
         }
       }
     } else {
-      // Прицельный выстрел (стрела, копьё)
+      // Прицельный выстрел (стрела, копьё, пуля)
       this.spawnSparkParticles(p.targetX, p.targetY);
 
-      // Сначала устраняем назначенного солдата
       const directTarget = this.soldiers.find(s => s.id === p.targetSoldierId && s.active);
       if (directTarget) {
-        directTarget.active = false;
-        this.spawnSoldierDeathParticles(directTarget.x, directTarget.y, directTarget.owner);
-        if (directTarget.owner === 'player') this.soldiersLost++;
-        killed++;
+        if (this.damageSoldier(directTarget)) killed++;
       }
 
-      // Если пробивает нескольких (копье баллисты killsRemaining = 2)
       if (killed < p.killsRemaining) {
         const nearby = this.soldiers.filter(
           s => s.active && s.owner !== p.owner && Math.hypot(s.x - p.targetX, s.y - p.targetY) < 35
         );
         for (const extra of nearby) {
           if (killed >= p.killsRemaining) break;
-          extra.active = false;
-          this.spawnSoldierDeathParticles(extra.x, extra.y, extra.owner);
-          if (extra.owner === 'player') this.soldiersLost++;
-          killed++;
+          if (this.damageSoldier(extra)) killed++;
         }
       }
     }
@@ -493,16 +691,24 @@ export class GameEngine {
   ): void {
     if (Math.random() > cfg.aggressiveness) return;
 
-    // 1. Проверяем, угрожает ли какой-то башне бота атака (подкрепление)
-    const threatenedTower = myTowers.find(t => {
-      const incomingEnemies = this.soldiers.filter(s => s.active && s.toId === t.id && s.owner !== bot);
-      return incomingEnemies.length > t.garrison * 0.7;
-    });
+    // 1. Проверяем, угрожает ли какой-то башне бота атака вблизи (радар 300px, без всеведения по всей карте)
+    const threatenedTower = !cfg.makesMistakes
+      ? myTowers.find(t => {
+          const incomingEnemies = this.soldiers.filter(
+            s =>
+              s.active &&
+              s.toId === t.id &&
+              s.owner !== bot &&
+              Math.hypot(s.x - t.x, s.y - t.y) <= 300
+          );
+          return incomingEnemies.length > t.garrison * 0.9;
+        })
+      : undefined;
 
-    if (threatenedTower) {
+    if (threatenedTower && (cfg.coordinateAttacks || Math.random() < 0.65)) {
       // Ищем другую башню с достаточным запасом для подкрепления
       const helper = myTowers
-        .filter(t => t.id !== threatenedTower.id && t.garrison >= 10)
+        .filter(t => t.id !== threatenedTower.id && t.garrison >= 12)
         .sort((a, b) => b.garrison - a.garrison)[0];
 
       if (helper) {
@@ -551,7 +757,10 @@ export class GameEngine {
         const tier = getTowerTier(candidate.level);
         if (tier.tier === 2) score -= 15; // стрелы
         if (tier.tier === 3) score -= 30; // копья
-        if (tier.tier >= 4) score -= 50; // камни/цитадель
+        if (tier.tier === 4) score -= 45; // камни/цитадель
+        if (tier.tier === 5) score -= 55; // пулемёты
+        if (tier.tier === 6 || tier.tier === 7) score -= 70; // пушки / мины / тесла
+        if (tier.tier >= 8) score -= 88; // ракеты / лазеры
       }
 
       // Лёгкий бот иногда делает нелепые ошибки в оценке
@@ -574,7 +783,8 @@ export class GameEngine {
 
       // Требуемый перевес для штурма
       const targetDefenseTier = getTowerTier(bestTarget.level).tier;
-      const requiredSurplus = targetDefenseTier >= 3 ? 1.6 : 1.2;
+      const requiredSurplus =
+        targetDefenseTier >= 8 ? 2.05 : targetDefenseTier >= 5 ? 1.85 : targetDefenseTier >= 3 ? 1.55 : 1.2;
 
       if (totalAvailable >= bestTarget.garrison * requiredSurplus) {
         const sendFrom = readyTowers.slice(0, 3).map(t => t.id);
@@ -585,10 +795,15 @@ export class GameEngine {
 
     // Одиночная атака из самой боеготовой башни
     const strongestTower = [...myTowers].sort((a, b) => b.garrison - a.garrison)[0];
-    if (strongestTower && strongestTower.garrison >= 8) {
+    if (strongestTower && strongestTower.garrison >= 10) {
       const troopsToSend = Math.floor(strongestTower.garrison * cfg.sendRatio);
-      // Если бот не Лёгкий, он избегает самоубийственных атак
-      if (!cfg.makesMistakes && troopsToSend < bestTarget.garrison * 0.7 && bestTarget.owner !== 'neutral') {
+      // Если бот не Лёгкий, он избегает самоубийственных атак при достаточном запасе
+      if (
+        !cfg.makesMistakes &&
+        strongestTower.garrison >= 14 &&
+        troopsToSend < bestTarget.garrison * 0.75 &&
+        bestTarget.owner !== 'neutral'
+      ) {
         // Вместо бессмысленной атаки перекачиваем силы в передовую башню
         const forwardTower = [...myTowers].sort((a, b) => {
           return Math.hypot(a.x - bestTarget.x, a.y - bestTarget.y) - Math.hypot(b.x - bestTarget.x, b.y - bestTarget.y);
@@ -634,6 +849,15 @@ export class GameEngine {
         this.soldiersSent += sendCount;
       }
 
+      // Эпоха II (maxTowerLevel > 30): броня 2 HP у кузниц и 35+ ур.
+      // Эпоха III (maxTowerLevel > 60): тяжёлый авангард 3 HP у кузниц и 75+ ур.
+      let soldierHp = 1;
+      if (this.maxTowerLevel > 60 && (fromTower.type === 'forge' || fromTower.level >= 75)) {
+        soldierHp = 3;
+      } else if (this.maxTowerLevel > 30 && (fromTower.type === 'forge' || fromTower.level >= 35)) {
+        soldierHp = 2;
+      }
+
       // Добавляем в очередь порционного выхода солдат
       this.pendingDispatches.push({
         fromId: fromTower.id,
@@ -642,6 +866,7 @@ export class GameEngine {
         remainingSoldiers: sendCount,
         timer: 0,
         originLevel: fromTower.level,
+        soldierHp,
       });
     }
 

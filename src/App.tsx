@@ -127,6 +127,10 @@ export default function App() {
           if (level.id === 10) checkUnlock('boss_slayer_1', 1, 1);
           if (level.id === 20) checkUnlock('boss_slayer_2', 1, 1);
           if (level.id === 30) checkUnlock('campaign_champion', 30, 30);
+          if (level.id === 45) checkUnlock('boss_slayer_3', 1, 1);
+          if (level.id === 60) checkUnlock('epoch2_champion', 1, 1);
+          if (level.id === 80) checkUnlock('boss_slayer_4', 1, 1);
+          if (level.id === 100) checkUnlock('epoch3_champion', 1, 1);
           if (!result.lostAnyTower) checkUnlock('flawless_win', 1, 1);
           if (result.timeElapsed < 25) checkUnlock('speed_demon', 1, 1);
           if (level.difficulty === 'expert') checkUnlock('expert_victor', 1, 1);
@@ -172,9 +176,19 @@ export default function App() {
                 const newStars = Math.max(prevStars, result.stars);
                 const nextUnlocked =
                   level.id < 30 ? Math.max(prev.unlockedLevel, level.id + 1) : prev.unlockedLevel;
+                const nextUnlockedEpoch2 =
+                  level.id >= 31 && level.id < 60
+                    ? Math.max(prev.unlockedLevelEpoch2, level.id + 1)
+                    : prev.unlockedLevelEpoch2;
+                const nextUnlockedEpoch3 =
+                  level.id >= 61 && level.id < 100
+                    ? Math.max(prev.unlockedLevelEpoch3, level.id + 1)
+                    : prev.unlockedLevelEpoch3;
                 return {
                   ...prev,
                   unlockedLevel: nextUnlocked,
+                  unlockedLevelEpoch2: nextUnlockedEpoch2,
+                  unlockedLevelEpoch3: nextUnlockedEpoch3,
                   levelStars: {
                     ...prev.levelStars,
                     [level.id]: newStars,
@@ -188,14 +202,35 @@ export default function App() {
           },
           onTowerCaptured: () => {},
           onTowerLevelUp: tower => {
-            if (tower.level >= GAME_CONFIG.MAX_TOWER_LEVEL && tower.owner === 'player') {
-              updateGameData(prev => ({
-                ...prev,
-                achievements: {
-                  ...prev.achievements,
-                  tower_lvl_30: { unlocked: true, progress: 30 },
-                },
-              }));
+            if (tower.owner === 'player') {
+              if (tower.level >= 80) {
+                updateGameData(prev => ({
+                  ...prev,
+                  achievements: {
+                    ...prev.achievements,
+                    tower_lvl_30: { unlocked: true, progress: 30 },
+                    tesla_tower: { unlocked: true, progress: 53 },
+                    laser_obelisk: { unlocked: true, progress: 80 },
+                  },
+                }));
+              } else if (tower.level >= 53) {
+                updateGameData(prev => ({
+                  ...prev,
+                  achievements: {
+                    ...prev.achievements,
+                    tower_lvl_30: { unlocked: true, progress: 30 },
+                    tesla_tower: { unlocked: true, progress: 53 },
+                  },
+                }));
+              } else if (tower.level >= GAME_CONFIG.MAX_TOWER_LEVEL) {
+                updateGameData(prev => ({
+                  ...prev,
+                  achievements: {
+                    ...prev.achievements,
+                    tower_lvl_30: { unlocked: true, progress: 30 },
+                  },
+                }));
+              }
             }
           },
         },
@@ -390,9 +425,9 @@ export default function App() {
         <div className="flex-1 flex flex-col justify-between items-center px-4 py-8 max-w-md mx-auto w-full z-10">
           {/* Верхняя панель: установка PWA и звезды */}
           <div className="w-full flex items-center justify-between pt-safe">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold">
+            <div className="flex items-center gap-1.5 text-amber-300 text-xs font-bold tabular-nums">
               <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-              <span>{totalStarsCount} / 90 звёзд</span>
+              <span>{totalStarsCount} / 300 звёзд</span>
             </div>
 
             <PWAInstallButton />
@@ -401,13 +436,10 @@ export default function App() {
           {/* Логотип и брендинг */}
           <div className="text-center my-auto flex flex-col items-center">
             <div className="relative mb-3">
-              <div className="w-20 h-20 rounded-3xl bg-gradient-to-tr from-blue-700 via-indigo-600 to-sky-400 p-0.5 shadow-2xl shadow-blue-500/30">
+              <div className="w-20 h-20 rounded-3xl bg-gradient-to-tr from-blue-700 via-indigo-600 to-rose-500 p-0.5 shadow-2xl shadow-blue-500/30">
                 <div className="w-full h-full bg-slate-950 rounded-[22px] flex items-center justify-center">
                   <Castle className="w-10 h-10 text-sky-400" />
                 </div>
-              </div>
-              <div className="absolute -bottom-1 -right-1 px-1.5 py-0.5 bg-amber-500 text-slate-950 font-black text-[9px] rounded-md uppercase">
-                v1.0
               </div>
             </div>
 
@@ -415,7 +447,7 @@ export default function App() {
               TOWER CONQUEST
             </h1>
             <p className="text-xs font-medium text-slate-400 mt-1 max-w-xs">
-              Тактический захват башен, ярусы обороны и эпическая кампания
+              3 эпохи, мины, башни Тесла, ракеты, лазеры и 100 уровней кампании
             </p>
           </div>
 
@@ -427,10 +459,10 @@ export default function App() {
                 soundManager.playClick();
                 setScreen('campaign');
               }}
-              className="w-full py-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:scale-95 text-white font-black text-base shadow-xl shadow-blue-600/30 flex items-center justify-center gap-2.5 transition"
+              className="w-full min-h-[52px] py-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:scale-95 text-white font-black text-base shadow-xl shadow-blue-600/30 flex items-center justify-center gap-2.5 transition"
             >
               <Play className="w-5 h-5 fill-white" />
-              <span>Кампания (30 карт)</span>
+              <span>Кампания (100 карт)</span>
             </button>
 
             {/* Быстрая игра */}
@@ -488,6 +520,8 @@ export default function App() {
       {screen === 'campaign' && (
         <CampaignScreen
           unlockedLevel={gameData.unlockedLevel}
+          unlockedLevelEpoch2={gameData.unlockedLevelEpoch2}
+          unlockedLevelEpoch3={gameData.unlockedLevelEpoch3}
           levelStars={gameData.levelStars}
           onSelectLevel={startLevel}
           onBackToMenu={() => setScreen('menu')}
@@ -534,14 +568,14 @@ export default function App() {
         <VictoryModal
           result={victoryResult}
           timeLimit2Stars={currentLevel.timeLimit2Stars}
-          hasNextLevel={currentLevel.id < 30}
+          hasNextLevel={currentLevel.id < 100}
           onNextLevel={goToNextLevel}
           onRestart={restartCurrentLevel}
           onToMenu={() => {
             setVictoryResult(null);
             setDefeatResult(null);
             setIsPaused(false);
-            setScreen(currentLevel.id <= 30 ? 'campaign' : 'menu');
+            setScreen(currentLevel.id <= 100 ? 'campaign' : 'menu');
           }}
         />
       )}
@@ -553,7 +587,7 @@ export default function App() {
             setVictoryResult(null);
             setDefeatResult(null);
             setIsPaused(false);
-            setScreen(currentLevel.id <= 30 ? 'campaign' : 'menu');
+            setScreen(currentLevel.id <= 100 ? 'campaign' : 'menu');
           }}
         />
       )}
@@ -565,7 +599,7 @@ export default function App() {
           onRestart={restartCurrentLevel}
           onToMenu={() => {
             setIsPaused(false);
-            setScreen('campaign');
+            setScreen(currentLevel.id <= 100 ? 'campaign' : 'menu');
           }}
           onOpenSettings={() => setShowSettingsModal(true)}
           onToggleSound={() => {
@@ -606,6 +640,8 @@ export default function App() {
             updateGameData(prev => ({
               ...prev,
               unlockedLevel: 1,
+              unlockedLevelEpoch2: 31,
+              unlockedLevelEpoch3: 61,
               levelStars: {},
               stats: {
                 totalBattles: 0,

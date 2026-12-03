@@ -43,12 +43,11 @@ export const RulesGuideModal: React.FC<RulesGuideModalProps> = ({ onClose }) => 
           <div className="p-3 rounded-2xl bg-slate-800/60 border border-slate-700/50">
             <div className="font-bold text-emerald-400 flex items-center gap-1.5 mb-1">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Рост уровня до MAX 30</span>
+              <span>Рост уровня и элитные войска</span>
             </div>
             <p className="text-slate-300 leading-relaxed text-[11px]">
-              Башни производят солдат сами (0.5 + 0.15 × уровень в сек).
-              Когда гарнизон достигает вместимости, <strong>башня автоматически повышает уровень на 1</strong>!
-              Пересылайте подкрепления в свои башни, чтобы ускорить их прокачку.
+              Башни производят солдат сами (0.5 + 0.15 × уровень в сек) и автоматически повышают уровень при заполнении вместимости.
+              Предел уровня: до 30 в Эпохе I, до 60 в Эпохе II (броня <strong>2 HP</strong> с 35+ ур.) и до <strong>100</strong> в Эпохе III (тяжёлый авангард <strong>3 HP</strong> из кузниц и башен 75+ ур.).
             </p>
           </div>
 
@@ -56,7 +55,7 @@ export const RulesGuideModal: React.FC<RulesGuideModalProps> = ({ onClose }) => 
           <div className="p-3 rounded-2xl bg-slate-800/60 border border-slate-700/50">
             <div className="font-bold text-amber-400 flex items-center gap-1.5 mb-2">
               <Crosshair className="w-3.5 h-3.5" />
-              <span>Ярусы башен и обстрел</span>
+              <span>Ярусы башен и вооружение</span>
             </div>
             <div className="space-y-1.5 text-[11px] text-slate-300">
               <div className="flex items-start gap-2">
@@ -65,15 +64,41 @@ export const RulesGuideModal: React.FC<RulesGuideModalProps> = ({ onClose }) => 
               </div>
               <div className="flex items-start gap-2">
                 <span className="font-bold text-sky-400 flex-shrink-0">10–19 ур:</span>
-                <span>Каменная башня. Стреляет СТРЕЛАМИ (убивает 1 врага каждые 1.0 сек).</span>
+                <span>Каменная башня. Стреляет СТРЕЛАМИ (1 враг/сек).</span>
               </div>
               <div className="flex items-start gap-2">
                 <span className="font-bold text-indigo-400 flex-shrink-0">20–29 ур:</span>
-                <span>Крепость с баллистами. Стреляет КОПЬЯМИ (убивает 2 врагов за выстрел).</span>
+                <span>Крепость с баллистами. Стреляет КОПЬЯМИ (до 2 врагов).</span>
               </div>
               <div className="flex items-start gap-2">
-                <span className="font-bold text-rose-400 flex-shrink-0">30 ур. MAX:</span>
-                <span>Цитадель с катапультой. Мечет ВАЛУНЫ по площади (убивает до 5 солдат).</span>
+                <span className="font-bold text-rose-400 flex-shrink-0">30–34 ур:</span>
+                <span>Цитадель с катапультой. Мечет ВАЛУНЫ по площади (до 5 врагов).</span>
+              </div>
+              <div className="border-t border-slate-700/70 my-1 pt-1 text-[10px] font-semibold text-cyan-400">
+                Эпоха II · Сталь и Молнии
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="font-bold text-orange-400 flex-shrink-0">35–44 ур:</span>
+                <span>Пулемётный ДОТ. Быстрая стрельба очередями каждые 0.35 сек.</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="font-bold text-amber-400 flex-shrink-0">45–52 ур:</span>
+                <span>Пушечный бастион. Разрывные ядра по площади + ставит <strong>МИНЫ</strong>.</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="font-bold text-cyan-300 flex-shrink-0">53–60 ур:</span>
+                <span>Башня Тесла. Бьёт <strong>ЦЕПНОЙ МОЛНИЕЙ</strong> до 4 врагов и ставит мины.</span>
+              </div>
+              <div className="border-t border-slate-700/70 my-1 pt-1 text-[10px] font-semibold text-rose-400">
+                Эпоха III · Лазеры и Орбита
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="font-bold text-orange-300 flex-shrink-0">61–79 ур:</span>
+                <span>Ракетная батарея. Самонаводящиеся <strong>РАКЕТЫ</strong> по площади + мины.</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="font-bold text-rose-400 flex-shrink-0">80–100 ур:</span>
+                <span>Лазерный обелиск. Прожигает <strong>ЛАЗЕРОМ</strong> до 6 целей через броню + мины.</span>
               </div>
             </div>
           </div>

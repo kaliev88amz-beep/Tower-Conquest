@@ -1,3 +1,5 @@
+import { ProjectileType } from './types';
+
 /**
  * Web Audio синтезатор звуков и музыки для Tower Conquest
  * Работает автономно без внешних mp3 файлов, оптимизирован под Safari iOS и Desktop
@@ -193,7 +195,7 @@ class SoundManager {
   }
 
   /** Выстрелы оборонительных ярусов башен */
-  public playShoot(type: 'arrow' | 'spear' | 'boulder' | 'bullet' | 'cannonball'): void {
+  public playShoot(type: ProjectileType): void {
     if (!this.soundEnabled || !this.ctx || !this.masterGain) return;
     try {
       const now = this.ctx.currentTime;
@@ -237,27 +239,75 @@ class SoundManager {
       } else if (type === 'bullet') {
         // Пулеметная очередь
         osc.type = 'square';
-        osc.frequency.setValueAtTime(600, now);
-        osc.frequency.exponentialRampToValueAtTime(150, now + 0.05);
-        gain.gain.setValueAtTime(0.15, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.045);
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
         osc.connect(gain);
         gain.connect(this.masterGain);
         osc.start(now);
-        osc.stop(now + 0.07);
+        osc.stop(now + 0.06);
+      } else if (type === 'lightning') {
+        // Электрический разряд Теслы
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(1250, now);
+        osc.frequency.exponentialRampToValueAtTime(180, now + 0.16);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      } else if (type === 'laser') {
+        // Лазерный импульс
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1400, now);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.2);
+        gain.gain.setValueAtTime(0.24, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.23);
       } else {
-        // Пушечный выстрел
+        // Пушечный / ракетный выстрел
         osc.type = 'square';
-        osc.frequency.setValueAtTime(80, now);
-        osc.frequency.exponentialRampToValueAtTime(25, now + 0.4);
-        gain.gain.setValueAtTime(0.4, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.frequency.setValueAtTime(95, now);
+        osc.frequency.exponentialRampToValueAtTime(28, now + 0.36);
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
         osc.connect(gain);
         gain.connect(this.masterGain);
         osc.start(now);
-        osc.stop(now + 0.46);
-        this.vibrate([40, 20, 60]);
+        osc.stop(now + 0.42);
+        this.vibrate([35, 15, 45]);
       }
+    } catch {
+      // Silent fail
+    }
+  }
+
+  /** Взрыв мины на дороге */
+  public playMineExplosion(): void {
+    if (!this.soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(32, now + 0.32);
+
+      gain.gain.setValueAtTime(0.38, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(now);
+      osc.stop(now + 0.36);
+      this.vibrate([45, 25, 45]);
     } catch {
       // Silent fail
     }

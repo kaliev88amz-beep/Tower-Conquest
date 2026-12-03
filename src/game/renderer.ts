@@ -37,7 +37,7 @@ export class GameRenderer {
   public findTowerAt(virtualX: number, virtualY: number, touchMargin: number = 25): Tower | null {
     for (const t of this.engine.towers) {
       const tier = getTowerTier(t.level);
-      const radiusKey = `tier${Math.min(4, tier.tier)}` as keyof typeof GAME_CONFIG.TOWER_VISUAL_RADIUS;
+      const radiusKey = `tier${Math.min(9, tier.tier)}`;
       const baseRadius = GAME_CONFIG.TOWER_VISUAL_RADIUS[radiusKey] || 36;
       const dist = Math.hypot(t.x - virtualX, t.y - virtualY);
       if (dist <= baseRadius + touchMargin) {
@@ -89,19 +89,23 @@ export class GameRenderer {
     // 3. Радиусы обстрела (если активны)
     this.renderDefenseRadii();
 
-    // 4. Линии протягивания войск пальцем
+    // 4. Противопехотные мины на дорогах
+    this.renderMines();
+
+    // 5. Линии протягивания войск пальцем
     this.renderDragLines();
 
-    // 5. Башни
+    // 6. Башни
     this.renderTowers();
 
-    // 6. Колонны марширующих солдат
+    // 7. Колонны марширующих солдат
     this.renderSoldiers();
 
-    // 7. Снаряды
+    // 8. Снаряды и разряды молний
     this.renderProjectiles();
+    this.renderLightningBolts();
 
-    // 8. Частицы и эффекты
+    // 9. Частицы и эффекты
     this.renderParticles();
 
     ctx.restore();
@@ -114,7 +118,7 @@ export class GameRenderer {
     const ctx = this.ctx;
     const biome = this.engine.levelConfig.biome;
 
-    let grad = ctx.createLinearGradient(0, 0, width, height);
+    const grad = ctx.createLinearGradient(0, 0, width, height);
 
     if (biome === 'meadow') {
       grad.addColorStop(0, '#14532d'); // Темно-зеленый
@@ -128,6 +132,22 @@ export class GameRenderer {
       grad.addColorStop(0, '#0f172a'); // Ледяной индиго
       grad.addColorStop(0.5, '#1e293b');
       grad.addColorStop(1, '#334155');
+    } else if (biome === 'industrial') {
+      grad.addColorStop(0, '#1e293b'); // Сталь и порох
+      grad.addColorStop(0.5, '#27272a');
+      grad.addColorStop(1, '#18181b');
+    } else if (biome === 'cyber') {
+      grad.addColorStop(0, '#090d16'); // Неоновая цитадель
+      grad.addColorStop(0.5, '#1e1b4b');
+      grad.addColorStop(1, '#0f172a');
+    } else if (biome === 'orbital') {
+      grad.addColorStop(0, '#09111e'); // Орбитальная платформа
+      grad.addColorStop(0.5, '#162033');
+      grad.addColorStop(1, '#0f172a');
+    } else if (biome === 'void') {
+      grad.addColorStop(0, '#090414'); // Квантовая бездна
+      grad.addColorStop(0.5, '#1c1033');
+      grad.addColorStop(1, '#090b16');
     } else {
       // lava
       grad.addColorStop(0, '#450a0a'); // Багрово-вулканический
@@ -139,7 +159,14 @@ export class GameRenderer {
     ctx.fillRect(0, 0, width, height);
 
     // Сетка/текстура плитки
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.strokeStyle =
+      biome === 'cyber' || biome === 'orbital'
+        ? 'rgba(56, 189, 248, 0.08)'
+        : biome === 'void'
+        ? 'rgba(244, 63, 94, 0.07)'
+        : biome === 'industrial'
+        ? 'rgba(245, 158, 11, 0.06)'
+        : 'rgba(255, 255, 255, 0.04)';
     ctx.lineWidth = 1;
     const gridSize = 40;
     for (let x = 0; x < width; x += gridSize) {
@@ -229,6 +256,44 @@ export class GameRenderer {
     }
   }
 
+  private renderMines(): void {
+    const ctx = this.ctx;
+    for (const m of this.engine.mines) {
+      if (!m.active) continue;
+      const ownerCfg = GAME_CONFIG.OWNERS[m.owner];
+      const pulse = 0.5 + 0.5 * Math.sin(m.pulsePhase);
+
+      ctx.save();
+      // Пульсирующая зона срабатывания
+      ctx.strokeStyle = ownerCfg.color;
+      ctx.globalAlpha = 0.22 + pulse * 0.25;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.triggerRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Корпус мины
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Индикатор владельца в центре мины
+      ctx.fillStyle = pulse > 0.5 ? '#ef4444' : ownerCfg.color;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
   private renderDragLines(): void {
     const ctx = this.ctx;
     const dragPos = this.engine.dragCurrentPos;
@@ -305,7 +370,7 @@ export class GameRenderer {
       const ownerCfg = GAME_CONFIG.OWNERS[t.owner];
       const isSelected = selected.has(t.id);
 
-      const radiusKey = `tier${Math.min(4, tier.tier)}` as keyof typeof GAME_CONFIG.TOWER_VISUAL_RADIUS;
+      const radiusKey = `tier${Math.min(9, tier.tier)}`;
       const radius = GAME_CONFIG.TOWER_VISUAL_RADIUS[radiusKey] || 36;
 
       ctx.save();
@@ -378,7 +443,7 @@ export class GameRenderer {
 
       // Крупное число гарнизона над центром башни
       ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${Math.round(radius * 0.55)}px sans-serif`;
+      ctx.font = `bold ${Math.round(radius * 0.52)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(Math.floor(t.garrison).toString(), t.x, t.y);
@@ -393,14 +458,14 @@ export class GameRenderer {
 
       // Плашка уровня сверху башни (с символом команды)
       const levelY = t.y - radius - 14;
-      const isMax = t.level >= GAME_CONFIG.MAX_TOWER_LEVEL;
+      const isMax = t.level >= this.engine.maxTowerLevel;
 
       ctx.fillStyle = isMax ? '#dc2626' : '#1e293b';
       ctx.strokeStyle = isMax ? '#fef08a' : ownerCfg.color;
       ctx.lineWidth = 2;
 
       ctx.beginPath();
-      ctx.roundRect(t.x - 30, levelY - 10, 60, 20, 6);
+      ctx.roundRect(t.x - 32, levelY - 10, 64, 20, 6);
       ctx.fill();
       ctx.stroke();
 
@@ -445,15 +510,14 @@ export class GameRenderer {
         ctx.arc(bx, by, 5, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Мини-турель баллисты
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(tower.x, tower.y);
       ctx.lineTo(tower.x, tower.y - r * 0.9);
       ctx.stroke();
-    } else {
-      // Цитадель (30 Ур. MAX): золотые пики и катапульта
+    } else if (tierNum === 4) {
+      // Цитадель (30 Ур.): золотые пики и корона
       ctx.fillStyle = '#facc15';
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
         const bx = tower.x + Math.cos(a) * (r - 2);
@@ -462,12 +526,110 @@ export class GameRenderer {
         ctx.arc(bx, by, 5, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Золотая корона
       ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(tower.x, tower.y, r * 0.8, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (tierNum === 5) {
+      // Ярус 5 (35–44): Пулемётный ДОТ — стальные бронеплиты и спаренные стволы
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3;
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 2) {
+        ctx.beginPath();
+        ctx.moveTo(tower.x + Math.cos(a) * (r * 0.55), tower.y + Math.sin(a) * (r * 0.55));
+        ctx.lineTo(tower.x + Math.cos(a) * r, tower.y + Math.sin(a) * r);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(tower.x - 5, tower.y - r * 0.5);
+      ctx.lineTo(tower.x - 5, tower.y - r * 1.05);
+      ctx.moveTo(tower.x + 5, tower.y - r * 0.5);
+      ctx.lineTo(tower.x + 5, tower.y - r * 1.05);
+      ctx.stroke();
+    } else if (tierNum === 6) {
+      // Ярус 6 (45–52): Пушечный бастион + мины — 8 стальных заклёпок и ствол орудия
+      ctx.fillStyle = '#f59e0b';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+        const bx = tower.x + Math.cos(a) * (r - 3);
+        const by = tower.y + Math.sin(a) * (r - 3);
+        ctx.beginPath();
+        ctx.arc(bx, by, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(tower.x, tower.y);
+      ctx.lineTo(tower.x, tower.y - r * 1.08);
+      ctx.stroke();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(tower.x, tower.y, r * 0.82, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (tierNum === 7) {
+      // Ярус 7 (53–60): Башня Тесла — электрические кольца-катушки и голубое свечение
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(tower.x, tower.y, r * 0.84, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#e0f2fe';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 3) {
+        const bx = tower.x + Math.cos(a) * (r - 2);
+        const by = tower.y + Math.sin(a) * (r - 2);
+        ctx.beginPath();
+        ctx.arc(bx, by, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (tierNum === 8) {
+      // Ярус 8 (61–79): Ракетная батарея — 4 пусковые шахты и оранжевый периметр
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(tower.x, tower.y, r * 0.85, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let a = Math.PI / 4; a < Math.PI * 2; a += Math.PI / 2) {
+        const px = tower.x + Math.cos(a) * (r * 0.72);
+        const py = tower.y + Math.sin(a) * (r * 0.72);
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Ярус 9 (80–100): Лазерный обелиск — алое излучающее кольцо и 8 кристаллов фокусировки
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 3.5;
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(tower.x, tower.y, r * 0.86, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fda4af';
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+        const bx = tower.x + Math.cos(a) * (r - 2);
+        const by = tower.y + Math.sin(a) * (r - 2);
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -499,9 +661,26 @@ export class GameRenderer {
       // Тело солдата
       ctx.rotate(angle);
 
-      // Щит / доспех в зависимости от уровня башни
+      // Щит / доспех в зависимости от уровня башни и брони
+      const isVanguard = s.hp >= 3;
+      const isArmored = s.hp === 2;
       const isHighTier = s.originLevel >= 15;
-      const soldierSize = isHighTier ? 6.5 : 5;
+      const soldierSize = isVanguard ? 8 : isArmored ? 7.2 : isHighTier ? 6.5 : 5;
+
+      // Энергощит (авангард 3 HP) или золотой щит (штурмовик 2 HP)
+      if (isVanguard) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, soldierSize + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (isArmored) {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, soldierSize + 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       ctx.fillStyle = ownerCfg.color;
       ctx.strokeStyle = '#ffffff';
@@ -513,7 +692,7 @@ export class GameRenderer {
       ctx.stroke();
 
       // Шлем с забралом
-      ctx.fillStyle = isHighTier ? '#facc15' : '#0f172a';
+      ctx.fillStyle = isVanguard ? '#bae6fd' : isArmored ? '#fef08a' : isHighTier ? '#facc15' : '#0f172a';
       ctx.beginPath();
       ctx.arc(2, 0, 2.5, 0, Math.PI * 2);
       ctx.fill();
@@ -570,7 +749,7 @@ export class GameRenderer {
         ctx.closePath();
         ctx.fill();
       } else if (p.type === 'boulder') {
-        // Валун катапульты: летящий камень с вращением
+        // Валун катапульты
         ctx.fillStyle = '#78716c';
         ctx.strokeStyle = '#44403c';
         ctx.lineWidth = 2;
@@ -579,18 +758,105 @@ export class GameRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // Огненный шлейф
         ctx.fillStyle = '#ea580c';
         ctx.beginPath();
         ctx.arc(-8, 0, 4, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.type === 'bullet') {
+        // Трассирующая пулемётная пуля
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-10, 0);
+        ctx.lineTo(6, 0);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(6, 0, 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'cannonball') {
+        // Тяжелое пушечное ядро с огненным хвостом
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(-10, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'missile') {
+        // Самонаводящаяся ракета с реактивным факелом
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.arc(-11, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-8, -3.5, 16, 7, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(5, -4);
+        ctx.lineTo(5, 4);
+        ctx.closePath();
+        ctx.fill();
       } else {
-        // Пуля или ядро
         ctx.fillStyle = '#f59e0b';
         ctx.beginPath();
-        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
         ctx.fill();
       }
+
+      ctx.restore();
+    }
+  }
+
+  // --- Отрисовка цепных молний Теслы и лучей Лазера ---
+
+  private renderLightningBolts(): void {
+    const ctx = this.ctx;
+    for (const bolt of this.engine.lightningBolts) {
+      if (!bolt.active || bolt.points.length < 2) continue;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, bolt.life);
+      ctx.strokeStyle = bolt.color;
+      ctx.lineWidth = bolt.isLaser ? 5.5 : 4;
+      ctx.shadowColor = bolt.color;
+      ctx.shadowBlur = bolt.isLaser ? 18 : 14;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      ctx.moveTo(bolt.points[0].x, bolt.points[0].y);
+      for (let i = 1; i < bolt.points.length; i++) {
+        const prev = bolt.points[i - 1];
+        const curr = bolt.points[i];
+        if (!bolt.isLaser) {
+          const midX = (prev.x + curr.x) / 2 + (Math.random() - 0.5) * 16;
+          const midY = (prev.y + curr.y) / 2 + (Math.random() - 0.5) * 16;
+          ctx.lineTo(midX, midY);
+        }
+        ctx.lineTo(curr.x, curr.y);
+      }
+      ctx.stroke();
+
+      // Внутренняя белая сердцевина молнии / лазера
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = bolt.isLaser ? 2.2 : 1.6;
+      ctx.shadowBlur = 0;
+      ctx.stroke();
 
       ctx.restore();
     }
@@ -607,15 +873,23 @@ export class GameRenderer {
 
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life);
-      ctx.fillStyle = p.color;
 
-      if (p.shape === 'star') {
+      if (p.shape === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1.15 - p.life * 0.7), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.shape === 'star') {
+        ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.shape === 'debris') {
+        ctx.fillStyle = p.color;
         ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
       } else {
+        ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();

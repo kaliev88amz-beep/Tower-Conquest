@@ -2,6 +2,8 @@ import { Achievement, GameSettings } from './types';
 
 export interface StorageData {
   unlockedLevel: number;
+  unlockedLevelEpoch2: number;
+  unlockedLevelEpoch3: number;
   levelStars: Record<number, number>;
   settings: GameSettings;
   stats: {
@@ -56,11 +58,65 @@ export const INITIAL_ACHIEVEMENTS: Achievement[] = [
   {
     id: 'campaign_champion',
     title: 'Император Башен',
-    description: 'Пройдите все 30 уровней кампании',
+    description: 'Пройдите все 30 уровней Эпохи I',
     icon: '👑',
     unlocked: false,
     progress: 0,
     maxProgress: 30,
+  },
+  {
+    id: 'boss_slayer_3',
+    title: 'Железный маршал',
+    description: 'Одолейте Железного Генерала на 45 уровне',
+    icon: '⚙️',
+    unlocked: false,
+    progress: 0,
+    maxProgress: 1,
+  },
+  {
+    id: 'epoch2_champion',
+    title: 'Повелитель Молний',
+    description: 'Одолейте Повелителя Молний на 60 уровне',
+    icon: '⚡',
+    unlocked: false,
+    progress: 0,
+    maxProgress: 1,
+  },
+  {
+    id: 'tesla_tower',
+    title: 'Владыка Теслы',
+    description: 'Прокачайте башню до 53+ уровня (Башня Тесла)',
+    icon: '🗼',
+    unlocked: false,
+    progress: 0,
+    maxProgress: 53,
+  },
+  {
+    id: 'boss_slayer_4',
+    title: 'Ракетный шторм',
+    description: 'Одолейте Командующего Орбитой на 80 уровне',
+    icon: '🚀',
+    unlocked: false,
+    progress: 0,
+    maxProgress: 1,
+  },
+  {
+    id: 'epoch3_champion',
+    title: 'Абсолютный Император',
+    description: 'Одолейте Квантового Императора на 100 уровне',
+    icon: '🌌',
+    unlocked: false,
+    progress: 0,
+    maxProgress: 1,
+  },
+  {
+    id: 'laser_obelisk',
+    title: 'Повелитель Лазера',
+    description: 'Прокачайте башню до 80+ уровня (Лазерный обелиск)',
+    icon: '🔴',
+    unlocked: false,
+    progress: 0,
+    maxProgress: 80,
   },
   {
     id: 'tower_lvl_30',
@@ -142,6 +198,8 @@ export function loadGameData(): StorageData {
       const parsed = JSON.parse(raw);
       return {
         unlockedLevel: Math.max(1, parsed.unlockedLevel || 1),
+        unlockedLevelEpoch2: Math.max(31, parsed.unlockedLevelEpoch2 || 31),
+        unlockedLevelEpoch3: Math.max(61, parsed.unlockedLevelEpoch3 || 61),
         levelStars: parsed.levelStars || {},
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
         stats: {
@@ -160,6 +218,8 @@ export function loadGameData(): StorageData {
 
   return {
     unlockedLevel: 1,
+    unlockedLevelEpoch2: 31,
+    unlockedLevelEpoch3: 61,
     levelStars: {},
     settings: DEFAULT_SETTINGS,
     stats: {

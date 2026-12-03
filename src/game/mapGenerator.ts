@@ -4,13 +4,16 @@ interface GenerateOptions {
   botCount: 1 | 2 | 3;
   difficulty: Difficulty;
   towerDensity?: 'sparse' | 'normal' | 'dense';
+  epoch?: 1 | 2 | 3;
 }
 
 /**
  * Процедурный генератор честных симметричных карт для Быстрой игры
  */
 export function generateQuickGameMap(options: GenerateOptions): CampaignLevelConfig {
-  const { botCount, difficulty, towerDensity = 'normal' } = options;
+  const { botCount, difficulty, towerDensity = 'normal', epoch = 1 } = options;
+  const isEpoch2 = epoch === 2;
+  const isEpoch3 = epoch === 3;
 
   const totalTowers = towerDensity === 'sparse' ? 6 + botCount * 2 : towerDensity === 'dense' ? 12 + botCount * 2 : 8 + botCount * 2;
 
@@ -41,8 +44,8 @@ export function generateQuickGameMap(options: GenerateOptions): CampaignLevelCon
       x: Math.max(160, Math.min(840, x)),
       y: Math.max(160, Math.min(840, y)),
       owner: faction,
-      garrison: 25,
-      level: 3,
+      garrison: isEpoch3 ? 140 : isEpoch2 ? 75 : 25,
+      level: isEpoch3 ? 72 : isEpoch2 ? 38 : 3,
       type: 'standard',
     });
   });
@@ -54,8 +57,16 @@ export function generateQuickGameMap(options: GenerateOptions): CampaignLevelCon
     x: cx,
     y: cy,
     owner: 'neutral',
-    garrison: chosenCenterType === 'treasure' ? 40 : 25,
-    level: chosenCenterType === 'treasure' ? 6 : 4,
+    garrison: isEpoch3
+      ? chosenCenterType === 'treasure' ? 165 : 130
+      : isEpoch2
+      ? chosenCenterType === 'treasure' ? 95 : 70
+      : chosenCenterType === 'treasure' ? 40 : 25,
+    level: isEpoch3
+      ? chosenCenterType === 'treasure' ? 82 : 75
+      : isEpoch2
+      ? chosenCenterType === 'treasure' ? 44 : 40
+      : chosenCenterType === 'treasure' ? 6 : 4,
     type: chosenCenterType,
   });
 
@@ -92,8 +103,16 @@ export function generateQuickGameMap(options: GenerateOptions): CampaignLevelCon
           x: Math.max(160, Math.min(840, x)),
           y: Math.max(160, Math.min(840, y)),
           owner: 'neutral',
-          garrison: 12 + Math.floor(Math.random() * 8),
-          level: 1 + Math.floor(Math.random() * 3),
+          garrison: isEpoch3
+            ? 95 + Math.floor(Math.random() * 30)
+            : isEpoch2
+            ? 45 + Math.floor(Math.random() * 20)
+            : 12 + Math.floor(Math.random() * 8),
+          level: isEpoch3
+            ? 62 + Math.floor(Math.random() * 8)
+            : isEpoch2
+            ? 32 + Math.floor(Math.random() * 5)
+            : 1 + Math.floor(Math.random() * 3),
           type: nType,
         });
         addedNeutral++;
@@ -101,15 +120,25 @@ export function generateQuickGameMap(options: GenerateOptions): CampaignLevelCon
     }
   }
 
-  const biomes: ('meadow' | 'desert' | 'snow' | 'lava')[] = ['meadow', 'desert', 'snow', 'lava'];
+  const biomes: CampaignLevelConfig['biome'][] = isEpoch3
+    ? ['orbital', 'void']
+    : isEpoch2
+    ? ['industrial', 'cyber']
+    : ['meadow', 'desert', 'snow', 'lava'];
   const randomBiome = biomes[Math.floor(Math.random() * biomes.length)];
 
   return {
     id: 999,
-    name: `Случайная битва (${factions.length} армии)`,
+    name: isEpoch3
+      ? `Эпоха III: Быстрая битва (${factions.length} армии)`
+      : isEpoch2
+      ? `Эпоха II: Быстрая битва (${factions.length} армии)`
+      : `Случайная битва (${factions.length} армии)`,
     biome: randomBiome,
     difficulty,
-    timeLimit2Stars: 60,
+    epoch,
+    maxTowerLevel: isEpoch3 ? 100 : isEpoch2 ? 60 : 30,
+    timeLimit2Stars: isEpoch3 ? 95 : isEpoch2 ? 75 : 60,
     description: `Симметричная карта с ${generatedTowers.length} башнями против ${botCount} соперников.`,
     towers: generatedTowers,
   };

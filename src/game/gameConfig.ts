@@ -117,7 +117,7 @@ export const GAME_CONFIG = {
   // --- Параметры сложности ботов ---
   BOT_DIFFICULTY: {
     easy: {
-      decisionInterval: 3.0, // секунд между решениями
+      decisionInterval: 3.4, // секунд между решениями
       aggressiveness: 0.35, // вероятность решиться на атаку
       sendRatio: 0.5,
       productionBonus: 0.0, // 0%
@@ -126,8 +126,8 @@ export const GAME_CONFIG = {
       considersDefenses: false,
     },
     medium: {
-      decisionInterval: 2.0,
-      aggressiveness: 0.55,
+      decisionInterval: 2.4,
+      aggressiveness: 0.5,
       sendRatio: 0.5,
       productionBonus: 0.0, // 0%
       makesMistakes: false,
@@ -135,19 +135,19 @@ export const GAME_CONFIG = {
       considersDefenses: true,
     },
     hard: {
-      decisionInterval: 1.2,
-      aggressiveness: 0.75,
+      decisionInterval: 1.75,
+      aggressiveness: 0.65,
       sendRatio: 0.5,
-      productionBonus: 0.10, // +10%
+      productionBonus: 0.05, // +5%
       makesMistakes: false,
       coordinateAttacks: true, // собирает силы с нескольких башен
       considersDefenses: true,
     },
     expert: {
-      decisionInterval: 0.7,
-      aggressiveness: 0.95,
+      decisionInterval: 1.25,
+      aggressiveness: 0.8,
       sendRatio: 0.5,
-      productionBonus: 0.25, // +25%
+      productionBonus: 0.12, // +12%
       makesMistakes: false,
       coordinateAttacks: true, // координирует клещи / атаку с двух сторон
       considersDefenses: true,
@@ -199,7 +199,7 @@ export const GAME_CONFIG = {
     {
       tier: 4,
       minLevel: 30,
-      maxLevel: 30,
+      maxLevel: 34,
       name: 'Цитадель',
       projectileType: 'boulder',
       shootInterval: 1.5, // Каждые 1.5 сек
@@ -209,40 +209,101 @@ export const GAME_CONFIG = {
       aoeRadius: 40,
       description: 'Великая цитадель с катапультой. Мечет валуны с ударом по площади.',
     },
-    // --- Задел на будущее / поздние эпохи (добавляется чистыми данными без переписывания) ---
+    // --- ЭПОХА II: СТАЛЬ, ПОРОХ И ЭЛЕКТРИЧЕСТВО (уровни 35 - 60) ---
     {
       tier: 5,
-      minLevel: 31,
-      maxLevel: 39,
-      name: 'Бункер',
+      minLevel: 35,
+      maxLevel: 44,
+      name: 'Пулемётный ДОТ',
       projectileType: 'bullet',
-      shootInterval: 0.35,
-      shootRadius: 280,
+      shootInterval: 0.35, // Быстрая очередь
+      shootRadius: 270,
       damageKills: 1,
-      description: 'Пулеметный дот. Стреляет быстрыми очередями.',
+      description: 'Укреплённый ДОТ. Поливает врагов быстрыми пулемётными очередями.',
     },
     {
       tier: 6,
-      minLevel: 40,
-      maxLevel: 50,
-      name: 'Бастион Орудий',
+      minLevel: 45,
+      maxLevel: 52,
+      name: 'Пушечный бастион',
       projectileType: 'cannonball',
-      shootInterval: 1.8,
-      shootRadius: 320,
-      damageKills: 8,
+      shootInterval: 1.7,
+      shootRadius: 295,
+      damageKills: 7,
       isAoE: true,
-      aoeRadius: 60,
-      description: 'Тяжелая осадная пушка колоссальной разрушительной мощи.',
+      aoeRadius: 56,
+      dropsMines: true,
+      mineInterval: 6.5,
+      mineMaxCount: 3,
+      description: 'Тяжёлая пушка с разрывными ядрами и установкой мин на подходах.',
+    },
+    {
+      tier: 7,
+      minLevel: 53,
+      maxLevel: 60,
+      name: 'Башня Тесла',
+      projectileType: 'lightning',
+      shootInterval: 1.15,
+      shootRadius: 310,
+      damageKills: 1,
+      chainCount: 4, // Цепная молния по 4 солдатам
+      dropsMines: true,
+      mineInterval: 6.0,
+      mineMaxCount: 4,
+      description: 'Генератор цепных молний (бьёт до 4 целей) и минный заградитель.',
+    },
+    // --- ЗАДЕЛ ДЛЯ ЭПОХИ III (уровни 61 - 100): Ракеты и Лазеры ---
+    {
+      tier: 8,
+      minLevel: 61,
+      maxLevel: 79,
+      name: 'Ракетная батарея',
+      projectileType: 'missile',
+      shootInterval: 1.5,
+      shootRadius: 340,
+      damageKills: 9,
+      isAoE: true,
+      aoeRadius: 65,
+      dropsMines: true,
+      mineInterval: 5.5,
+      mineMaxCount: 4,
+      description: 'Залповая ракетная установка с самонаведением (Эпоха III).',
+    },
+    {
+      tier: 9,
+      minLevel: 80,
+      maxLevel: 100,
+      name: 'Лазерный обелиск',
+      projectileType: 'laser',
+      shootInterval: 0.9,
+      shootRadius: 370,
+      damageKills: 6,
+      chainCount: 6,
+      dropsMines: true,
+      mineInterval: 5.0,
+      mineMaxCount: 5,
+      description: 'Высокоэнергетический лазер, прожигающий колонны насквозь (Эпоха III).',
     },
   ] as TowerTierDef[],
+
+  // --- Параметры противопехотных мин ---
+  MINE_CONFIG: {
+    TRIGGER_RADIUS: 22,
+    BLAST_RADIUS: 48,
+    DAMAGE_KILLS: 4,
+    CHAIN_RADIUS: 90, // радиус перескока цепной молнии Теслы
+  },
 
   // --- Скорости снарядов (пикселей в секунду) ---
   PROJECTILE_SPEEDS: {
     arrow: 340,
     spear: 290,
     boulder: 210,
-    bullet: 550,
-    cannonball: 240,
+    bullet: 620,
+    cannonball: 250,
+    lightning: 9999,
+    missile: 310,
+    laser: 9999,
   },
 
   // --- Визуальные радиусы башен на Canvas (в условных координатах) ---
@@ -252,8 +313,11 @@ export const GAME_CONFIG = {
     tier3: 42,
     tier4: 48,
     tier5: 50,
-    tier6: 54,
-  },
+    tier6: 53,
+    tier7: 56,
+    tier8: 59,
+    tier9: 62,
+  } as Record<string, number>,
 
   // Пулы объектов для максимальной производительности 60 FPS
   MAX_SOLDIER_POOL: 600,
