@@ -12,7 +12,6 @@ import { GAME_CONFIG } from './game/gameConfig';
 import { loadGameData, saveGameData, INITIAL_ACHIEVEMENTS } from './game/storage';
 import { soundManager } from './game/audio';
 
-import { HeaderPowerBar } from './components/HeaderPowerBar';
 import { GameHUD } from './components/GameHUD';
 import { CampaignScreen } from './components/CampaignScreen';
 import { QuickGameModal } from './components/QuickGameModal';
@@ -70,23 +69,28 @@ export default function App() {
     soundManager.setVibrationEnabled(gameData.settings.vibrationEnabled);
   }, [gameData.settings]);
 
-  // First user interaction unlocks AudioContext for iOS Safari
+  // First user interaction unlocks AudioContext for iOS Safari / Standalone PWA
   useEffect(() => {
-    const handleFirstGesture = () => {
+    const handleGesture = () => {
       soundManager.initOnUserGesture();
-      window.removeEventListener('pointerdown', handleFirstGesture);
-      window.removeEventListener('touchstart', handleFirstGesture);
-      window.removeEventListener('click', handleFirstGesture);
+      if (soundManager.isAudioRunning()) {
+        window.removeEventListener('pointerdown', handleGesture, true);
+        window.removeEventListener('touchstart', handleGesture, true);
+        window.removeEventListener('touchend', handleGesture, true);
+        window.removeEventListener('click', handleGesture, true);
+      }
     };
 
-    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
-    window.addEventListener('touchstart', handleFirstGesture, { passive: true });
-    window.addEventListener('click', handleFirstGesture, { passive: true });
+    window.addEventListener('pointerdown', handleGesture, { passive: true, capture: true });
+    window.addEventListener('touchstart', handleGesture, { passive: true, capture: true });
+    window.addEventListener('touchend', handleGesture, { passive: true, capture: true });
+    window.addEventListener('click', handleGesture, { passive: true, capture: true });
 
     return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture);
-      window.removeEventListener('touchstart', handleFirstGesture);
-      window.removeEventListener('click', handleFirstGesture);
+      window.removeEventListener('pointerdown', handleGesture, true);
+      window.removeEventListener('touchstart', handleGesture, true);
+      window.removeEventListener('touchend', handleGesture, true);
+      window.removeEventListener('click', handleGesture, true);
     };
   }, []);
 
@@ -340,6 +344,7 @@ export default function App() {
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      soundManager.initOnUserGesture();
       if (!isDraggingRef.current) return;
       isDraggingRef.current = false;
 
@@ -419,12 +424,18 @@ export default function App() {
   const totalStarsCount = Object.values(gameData.levelStars).reduce((sum, s) => sum + s, 0);
 
   return (
-    <div className="w-full h-screen h-[100dvh] bg-slate-950 text-slate-100 flex flex-col select-none overflow-hidden touch-none relative">
+    <div className="fixed inset-0 bg-slate-950 text-slate-100 flex flex-col select-none overflow-hidden touch-none">
       {/* ===================== ЭКРАН 1: ГЛАВНОЕ МЕНЮ ===================== */}
       {screen === 'menu' && (
-        <div className="flex-1 flex flex-col justify-between items-center px-4 py-8 max-w-md mx-auto w-full z-10">
+        <div
+          className="flex-1 flex flex-col justify-between items-center px-4 max-w-md mx-auto w-full z-10"
+          style={{
+            paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
+            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)',
+          }}
+        >
           {/* Верхняя панель: установка PWA и звезды */}
-          <div className="w-full flex items-center justify-between pt-safe">
+          <div className="w-full flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-amber-300 text-xs font-bold tabular-nums">
               <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
               <span>{totalStarsCount} / 300 звёзд</span>
@@ -452,7 +463,7 @@ export default function App() {
           </div>
 
           {/* Основные кнопки меню */}
-          <div className="w-full space-y-3 pb-safe">
+          <div className="w-full space-y-3">
             {/* Кнопка "Кампания" */}
             <button
               onClick={() => {
@@ -531,8 +542,9 @@ export default function App() {
       {/* ===================== ЭКРАН 3: ИГРОВОЕ ПОЛЕ (CANVAS) ===================== */}
       {screen === 'game' && engineRef.current && (
         <div className="relative w-full h-full flex flex-col">
-          {/* Верхний HUD */}
+          {/* Верхний и нижний HUD (включая полоску силы) */}
           <GameHUD
+            engine={engineRef.current}
             timeElapsed={timeElapsed}
             gameSpeed={gameSpeed}
             isPaused={isPaused}
@@ -545,11 +557,6 @@ export default function App() {
             levelName={currentLevel.name}
             isBoss={currentLevel.isBoss}
           />
-
-          {/* Верхняя полоска силы противоборствующих фракций */}
-          <div className="absolute top-14 left-0 right-0 z-20 pointer-events-none">
-            <HeaderPowerBar engine={engineRef.current} />
-          </div>
 
           {/* Игровой холст (Canvas) */}
           <canvas

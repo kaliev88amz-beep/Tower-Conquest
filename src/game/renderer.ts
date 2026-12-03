@@ -11,6 +11,11 @@ export class GameRenderer {
   private offsetY: number = 0;
   public showDefenseRadius: boolean = true;
 
+  private viewOriginX: number = 0;
+  private viewOriginY: number = 0;
+  private viewSpan: number = 1000;
+  private mobileBoost: number = 1;
+
   constructor(canvas: HTMLCanvasElement, engine: GameEngine) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
@@ -21,26 +26,31 @@ export class GameRenderer {
     this.engine = engine;
   }
 
+  private getTowerDrawRadius(tower: Tower): number {
+    const tier = getTowerTier(tower.level);
+    const radiusKey = `tier${Math.min(9, tier.tier)}`;
+    const baseRadius = GAME_CONFIG.TOWER_VISUAL_RADIUS[radiusKey] || 42;
+    return Math.min(68, baseRadius * this.mobileBoost);
+  }
+
   /**
-   * Конвертация экранных координат тача/мыши в виртуальное пространство 1000x1000
+   * Конвертация экранных координат тача/мыши в виртуальное пространство карты
    */
   public screenToVirtual(screenX: number, screenY: number): { x: number; y: number } {
     return {
-      x: (screenX - this.offsetX) / this.scale,
-      y: (screenY - this.offsetY) / this.scale,
+      x: this.viewOriginX + (screenX - this.offsetX) / this.scale,
+      y: this.viewOriginY + (screenY - this.offsetY) / this.scale,
     };
   }
 
   /**
    * Найти башню под указателем (с щедрым радиусом для мобильных пальцев)
    */
-  public findTowerAt(virtualX: number, virtualY: number, touchMargin: number = 25): Tower | null {
+  public findTowerAt(virtualX: number, virtualY: number, touchMargin: number = 26): Tower | null {
     for (const t of this.engine.towers) {
-      const tier = getTowerTier(t.level);
-      const radiusKey = `tier${Math.min(9, tier.tier)}`;
-      const baseRadius = GAME_CONFIG.TOWER_VISUAL_RADIUS[radiusKey] || 36;
+      const drawRadius = this.getTowerDrawRadius(t);
       const dist = Math.hypot(t.x - virtualX, t.y - virtualY);
-      if (dist <= baseRadius + touchMargin) {
+      if (dist <= drawRadius + touchMargin) {
         return t;
       }
     }
@@ -67,21 +77,55 @@ export class GameRenderer {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Рассчитываем коэффициент масштабирования и центрирование поля 1000x1000
-    const padding = 16;
-    const availWidth = displayWidth - padding * 2;
-    const availHeight = displayHeight - padding * 2;
-    this.scale = Math.min(availWidth / 1000, availHeight / 1000);
-    this.offsetX = (displayWidth - 1000 * this.scale) / 2;
-    this.offsetY = (displayHeight - 1000 * this.scale) / 2;
+    // Автоматически кадрируем поле вокруг башен, чтобы на телефоне замки были крупными
+    const towers = this.engine.towers;
+    if (towers.length > 0) {
+      let minX = 1000;
+      let maxX = 0;
+      let minY = 1000;
+      let maxY = 0;
+      for (const t of towers) {
+        if (t.x < minX) minX = t.x;
+        if (t.x > maxX) maxX = t.x;
+        if (t.y < minY) minY = t.y;
+        if (t.y > maxY) maxY = t.y;
+      }
+      const pad = 120;
+      const rawSpanX = maxX - minX + pad * 2;
+      const rawSpanY = maxY - minY + pad * 2;
+      this.viewSpan = Math.min(1000, Math.max(700, rawSpanX, rawSpanY));
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+      this.viewOriginX = Math.max(0, Math.min(1000 - this.viewSpan, centerX - this.viewSpan / 2));
+      this.viewOriginY = Math.max(0, Math.min(1000 - this.viewSpan, centerY - this.viewSpan / 2));
+    } else {
+      this.viewOriginX = 0;
+      this.viewOriginY = 0;
+      this.viewSpan = 1000;
+    }
+
+    // Учитываем безопасные отступы сверху и снизу под HUD (Dynamic Island / нижняя панель)
+    const sidePad = 14;
+    const topHudPad = displayHeight > 560 ? 112 : 76;
+    const bottomHudPad = displayHeight > 560 ? 84 : 64;
+    const availWidth = Math.max(200, displayWidth - sidePad * 2);
+    const availHeight = Math.max(200, displayHeight - topHudPad - bottomHudPad);
+
+    this.scale = Math.min(availWidth / this.viewSpan, availHeight / this.viewSpan);
+    this.offsetX = (displayWidth - this.viewSpan * this.scale) / 2;
+    this.offsetY = topHudPad + (availHeight - this.viewSpan * this.scale) / 2;
+
+    // На узких экранах слегка увеличиваем визуальный размер башен и шрифтов для комфорта пальца
+    this.mobileBoost = this.scale < 0.65 ? Math.min(1.36, 0.6 / Math.max(0.32, this.scale)) : 1.0;
 
     // 1. Отрисовка фона биома на весь экран
     this.renderBiomeBackground(displayWidth, displayHeight);
 
-    // Смещаем контекст в виртуальные координаты
+    // Смещаем контекст в виртуальные координаты кадра
     ctx.save();
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(this.scale, this.scale);
+    ctx.translate(-this.viewOriginX, -this.viewOriginY);
 
     // 2. Дороги и тропы между башнями
     this.renderRoads();
@@ -370,8 +414,7 @@ export class GameRenderer {
       const ownerCfg = GAME_CONFIG.OWNERS[t.owner];
       const isSelected = selected.has(t.id);
 
-      const radiusKey = `tier${Math.min(9, tier.tier)}`;
-      const radius = GAME_CONFIG.TOWER_VISUAL_RADIUS[radiusKey] || 36;
+      const radius = this.getTowerDrawRadius(t);
 
       ctx.save();
 
@@ -438,26 +481,28 @@ export class GameRenderer {
       // Центральный значок команды / форма для дальтоников
       ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
       ctx.beginPath();
-      ctx.arc(t.x, t.y, radius * 0.55, 0, Math.PI * 2);
+      ctx.arc(t.x, t.y, radius * 0.56, 0, Math.PI * 2);
       ctx.fill();
 
       // Крупное число гарнизона над центром башни
       ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${Math.round(radius * 0.52)}px sans-serif`;
+      ctx.font = `bold ${Math.round(radius * 0.54)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(Math.floor(t.garrison).toString(), t.x, t.y);
+      ctx.fillText(Math.floor(t.garrison).toString(), t.x, t.y + 1);
 
       // Иконка типа башни (Кузница, Стена, Сокровищница)
       if (t.type !== 'standard') {
         ctx.fillStyle = '#facc15';
-        ctx.font = '14px sans-serif';
+        ctx.font = `${Math.round(15 * this.mobileBoost)}px sans-serif`;
         const typeIcon = t.type === 'forge' ? '⚒️' : t.type === 'wall' ? '🛡️' : '💎';
-        ctx.fillText(typeIcon, t.x, t.y + radius + 14);
+        ctx.fillText(typeIcon, t.x, t.y + radius + 16);
       }
 
       // Плашка уровня сверху башни (с символом команды)
-      const levelY = t.y - radius - 14;
+      const badgeW = Math.round(68 * Math.max(1, this.mobileBoost * 0.92));
+      const badgeH = Math.round(22 * Math.max(1, this.mobileBoost * 0.92));
+      const levelY = t.y - radius - badgeH * 0.72;
       const isMax = t.level >= this.engine.maxTowerLevel;
 
       ctx.fillStyle = isMax ? '#dc2626' : '#1e293b';
@@ -465,12 +510,12 @@ export class GameRenderer {
       ctx.lineWidth = 2;
 
       ctx.beginPath();
-      ctx.roundRect(t.x - 32, levelY - 10, 64, 20, 6);
+      ctx.roundRect(t.x - badgeW / 2, levelY - badgeH / 2, badgeW, badgeH, 6);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = isMax ? '#fef08a' : '#f8fafc';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = `bold ${Math.round(12 * Math.max(1, this.mobileBoost * 0.92))}px sans-serif`;
       ctx.fillText(`${ownerCfg.symbolText} ${isMax ? 'MAX' : `Ур.${t.level}`}`, t.x, levelY + 1);
 
       ctx.restore();
@@ -665,7 +710,8 @@ export class GameRenderer {
       const isVanguard = s.hp >= 3;
       const isArmored = s.hp === 2;
       const isHighTier = s.originLevel >= 15;
-      const soldierSize = isVanguard ? 8 : isArmored ? 7.2 : isHighTier ? 6.5 : 5;
+      const baseSoldier = isVanguard ? 8.2 : isArmored ? 7.4 : isHighTier ? 6.8 : 5.6;
+      const soldierSize = baseSoldier * Math.max(1, this.mobileBoost * 0.92);
 
       // Энергощит (авангард 3 HP) или золотой щит (штурмовик 2 HP)
       if (isVanguard) {

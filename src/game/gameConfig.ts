@@ -308,15 +308,15 @@ export const GAME_CONFIG = {
 
   // --- Визуальные радиусы башен на Canvas (в условных координатах) ---
   TOWER_VISUAL_RADIUS: {
-    tier1: 30,
-    tier2: 36,
-    tier3: 42,
-    tier4: 48,
-    tier5: 50,
-    tier6: 53,
-    tier7: 56,
-    tier8: 59,
-    tier9: 62,
+    tier1: 38,
+    tier2: 42,
+    tier3: 46,
+    tier4: 50,
+    tier5: 53,
+    tier6: 56,
+    tier7: 59,
+    tier8: 62,
+    tier9: 65,
   } as Record<string, number>,
 
   // Пулы объектов для максимальной производительности 60 FPS

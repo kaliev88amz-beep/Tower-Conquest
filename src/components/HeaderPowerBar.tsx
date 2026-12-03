@@ -39,9 +39,9 @@ export const HeaderPowerBar: React.FC<HeaderPowerBarProps> = ({ engine }) => {
   const grandTotal = activeFactions.reduce((sum, f) => sum + powerStats[f].totalStrength, 0) || 1;
 
   return (
-    <div className="w-full max-w-xl mx-auto px-3">
+    <div className="w-full max-w-xl mx-auto">
       {/* Сегментированная полоска силы армий */}
-      <div className="h-2.5 w-full bg-slate-900 rounded-full overflow-hidden flex shadow-inner border border-slate-800">
+      <div className="h-2 w-full bg-slate-900/95 rounded-full overflow-hidden flex shadow-inner border border-slate-700/80">
         {activeFactions.map(faction => {
           const cfg = GAME_CONFIG.OWNERS[faction];
           const pct = (powerStats[faction].totalStrength / grandTotal) * 100;
@@ -59,18 +59,18 @@ export const HeaderPowerBar: React.FC<HeaderPowerBarProps> = ({ engine }) => {
       </div>
 
       {/* Индикаторы сторон с символами для дальтоников и числами */}
-      <div className="flex items-center justify-between mt-1 px-1 text-xs">
+      <div className="flex items-center justify-between gap-2 mt-1 px-0.5 text-[11px] tabular-nums">
         {activeFactions.map(faction => {
           const cfg = GAME_CONFIG.OWNERS[faction];
           const stats = powerStats[faction];
           return (
-            <div key={faction} className="flex items-center gap-1.5 font-medium">
-              <span className="text-sm">{cfg.symbolText}</span>
+            <div key={faction} className="flex items-center gap-1 font-medium whitespace-nowrap">
+              <span className="text-xs leading-none">{cfg.symbolText}</span>
               <span style={{ color: cfg.lightColor }} className="font-semibold">
                 {stats.towers} б.
               </span>
-              <span className="text-slate-400">·</span>
-              <span className="text-slate-200 font-bold">{stats.soldiers}</span>
+              <span className="text-slate-500">·</span>
+              <span className="text-slate-100 font-bold">{stats.soldiers}</span>
             </div>
           );
         })}

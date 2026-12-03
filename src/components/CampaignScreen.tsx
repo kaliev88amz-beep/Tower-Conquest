@@ -50,7 +50,10 @@ export const CampaignScreen: React.FC<CampaignScreenProps> = ({
   return (
     <div className="fixed inset-0 z-30 bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
       {/* Шапка кампании */}
-      <div className="pt-safe px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between shadow-lg">
+      <div
+        className="px-4 pb-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between shadow-lg"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+      >
         <button
           onClick={() => {
             soundManager.playClick();
@@ -127,7 +130,10 @@ export const CampaignScreen: React.FC<CampaignScreenProps> = ({
       </div>
 
       {/* Список глав и уровней */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-5 max-w-3xl mx-auto w-full pb-16">
+      <div
+        className="flex-1 overflow-y-auto px-4 pt-3 space-y-5 max-w-3xl mx-auto w-full"
+        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 48px)' }}
+      >
         {visibleChapters.map(chap => {
           const chapterLevels = CAMPAIGN_LEVELS.filter(
             lvl => lvl.id >= chap.range[0] && lvl.id <= chap.range[1]

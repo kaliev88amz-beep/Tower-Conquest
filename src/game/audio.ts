@@ -20,29 +20,53 @@ class SoundManager {
     // AudioContext откладывается до первого пользовательского жеста (требование iOS)
   }
 
-  public initOnUserGesture(): void {
-    if (this.isUnlocked && this.ctx && this.ctx.state === 'running') return;
+  public isAudioRunning(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running');
+  }
 
+  public initOnUserGesture(): void {
     try {
+      // На iOS (Safari 16.4+ / 17+ / 18+) переключаем аудио-сессию в playback,
+      // чтобы звук работал в PWA и при включённом беззвучном переключателе сбоку
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
 
       if (!this.ctx) {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = 0.45;
+        this.masterGain.gain.value = 0.55;
         this.masterGain.connect(this.ctx.destination);
 
         this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.value = 0.12;
+        this.musicGain.gain.value = this.musicEnabled ? 0.14 : 0;
         this.musicGain.connect(this.ctx.destination);
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible' && this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        });
       }
 
       if (this.ctx.state === 'suspended') {
-        this.ctx.resume();
+        this.ctx.resume().catch(() => {});
       }
 
-      this.isUnlocked = true;
+      // Проигрываем пустой 1-сэмпловый буфер внутри жеста — обязательный триггер разблокировки в iOS WebKit
+      if (!this.isUnlocked || this.ctx.state !== 'running') {
+        const silentBuffer = this.ctx.createBuffer(1, 1, 22050);
+        const source = this.ctx.createBufferSource();
+        source.buffer = silentBuffer;
+        source.connect(this.ctx.destination);
+        source.start(0);
+      }
+
+      this.isUnlocked = this.ctx.state === 'running';
 
       if (this.musicEnabled && !this.musicInterval) {
         this.startMusic();
@@ -59,9 +83,9 @@ class SoundManager {
   public setMusicEnabled(enabled: boolean): void {
     this.musicEnabled = enabled;
     if (this.musicGain) {
-      this.musicGain.gain.value = enabled ? 0.12 : 0;
+      this.musicGain.gain.value = enabled ? 0.14 : 0;
     }
-    if (enabled && this.isUnlocked && !this.musicInterval) {
+    if (enabled && this.ctx && !this.musicInterval) {
       this.startMusic();
     } else if (!enabled && this.musicInterval) {
       window.clearInterval(this.musicInterval);
@@ -373,7 +397,11 @@ class SoundManager {
 
   /** Простой щелчок интерфейса */
   public playClick(): void {
-    if (!this.soundEnabled || !this.ctx || !this.masterGain) return;
+    if (!this.soundEnabled) return;
+    if (!this.ctx || this.ctx.state !== 'running') {
+      this.initOnUserGesture();
+    }
+    if (!this.ctx || !this.masterGain) return;
     try {
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
